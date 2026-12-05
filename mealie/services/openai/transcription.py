@@ -56,7 +56,27 @@ def parse_subtitle_content(subtitle_content: str) -> str:
 
 
 def download_video(url: str, temp_path: Path) -> TranscribedAudio:
-    """Downloads audio and subtitles from a video URL."""
+    """
+    Downloads audio and subtitles from a video URL.
+
+    A configured cookie file is only used when the download fails without it. Logged in,
+    some sites serve yt-dlp a page it reads less of: Facebook then reports a public reel's
+    title as "Facebook" and drops its caption, which is often where the recipe is.
+    """
+
+    cookiefile = get_app_settings().YTDLP_COOKIEFILE
+
+    try:
+        return _download_video(url, temp_path, cookiefile=None)
+    except exceptions.VideoDownloadError:
+        if not cookiefile:
+            raise
+        logger.info(f"yt-dlp failed without cookies, retrying with the cookie file for {url}")
+
+    return _download_video(url, temp_path, cookiefile=cookiefile)
+
+
+def _download_video(url: str, temp_path: Path, cookiefile: str | None) -> TranscribedAudio:
 
     import yt_dlp
 
@@ -102,9 +122,8 @@ def download_video(url: str, temp_path: Path) -> TranscribedAudio:
         "postprocessor_args": ["-ac", "1"],
     }
 
-    settings = get_app_settings()
-    if settings.YTDLP_COOKIEFILE:
-        ydl_opts["cookiefile"] = settings.YTDLP_COOKIEFILE
+    if cookiefile:
+        ydl_opts["cookiefile"] = cookiefile
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:

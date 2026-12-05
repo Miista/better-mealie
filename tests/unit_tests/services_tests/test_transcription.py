@@ -3,6 +3,7 @@ from unittest.mock import Mock
 import pytest
 
 import mealie.services.openai.transcription as transcription_module
+from mealie.core import exceptions
 from mealie.services.openai import transcription
 from mealie.services.recipe.import_workflow.compilers.transcription import TranscriptionCompiler
 
@@ -59,12 +60,17 @@ def settings_stub(monkeypatch):
 
 
 class _FakeYoutubeDL:
-    """Records the ydl_opts it was constructed with instead of hitting the network."""
+    """
+    Records the ydl_opts of every attempt instead of hitting the network. With fail_without_cookies
+    set, an attempt without a cookie file fails the way a login wall does.
+    """
 
-    last_opts: dict | None = None
+    opts_seen: list[dict] = []
+    fail_without_cookies = False
 
     def __init__(self, opts: dict):
-        _FakeYoutubeDL.last_opts = opts
+        self.opts = opts
+        _FakeYoutubeDL.opts_seen.append(opts)
 
     def __enter__(self):
         return self
@@ -73,12 +79,16 @@ class _FakeYoutubeDL:
         return False
 
     def extract_info(self, url: str, download: bool = True):
+        if _FakeYoutubeDL.fail_without_cookies and "cookiefile" not in self.opts:
+            self.opts["logger"].error("ERROR: [facebook] 123: No video found. Log in.")
+            return None
         return {"title": "Fake Title", "description": "Fake Description", "thumbnail": None}
 
 
 @pytest.fixture()
 def fake_yt_dlp(monkeypatch):
-    _FakeYoutubeDL.last_opts = None
+    _FakeYoutubeDL.opts_seen = []
+    _FakeYoutubeDL.fail_without_cookies = False
     monkeypatch.setattr("yt_dlp.YoutubeDL", _FakeYoutubeDL)
     return _FakeYoutubeDL
 
@@ -86,12 +96,33 @@ def fake_yt_dlp(monkeypatch):
 def test_download_video_omits_cookiefile_by_default(settings_stub, fake_yt_dlp, tmp_path):
     transcription_module.download_video("https://example.com/video", tmp_path)
 
-    assert "cookiefile" not in fake_yt_dlp.last_opts
+    assert ["cookiefile" in opts for opts in fake_yt_dlp.opts_seen] == [False]
 
 
-def test_download_video_passes_configured_cookiefile(settings_stub, fake_yt_dlp, tmp_path):
+def test_download_video_skips_cookiefile_when_not_needed(settings_stub, fake_yt_dlp, tmp_path):
+    """Logged in, Facebook hides public reels' captions from yt-dlp, so cookies are a last resort."""
     settings_stub.YTDLP_COOKIEFILE = "/data/cookies.txt"
 
-    transcription_module.download_video("https://example.com/video", tmp_path)
+    result = transcription_module.download_video("https://example.com/video", tmp_path)
 
-    assert fake_yt_dlp.last_opts["cookiefile"] == "/data/cookies.txt"
+    assert ["cookiefile" in opts for opts in fake_yt_dlp.opts_seen] == [False]
+    assert result["description"] == "Fake Description"
+
+
+def test_download_video_retries_with_cookiefile(settings_stub, fake_yt_dlp, tmp_path):
+    settings_stub.YTDLP_COOKIEFILE = "/data/cookies.txt"
+    fake_yt_dlp.fail_without_cookies = True
+
+    result = transcription_module.download_video("https://example.com/video", tmp_path)
+
+    assert [opts.get("cookiefile") for opts in fake_yt_dlp.opts_seen] == [None, "/data/cookies.txt"]
+    assert result["title"] == "Fake Title"
+
+
+def test_download_video_without_cookiefile_does_not_retry(settings_stub, fake_yt_dlp, tmp_path):
+    fake_yt_dlp.fail_without_cookies = True
+
+    with pytest.raises(exceptions.VideoDownloadError, match="No video found"):
+        transcription_module.download_video("https://example.com/video", tmp_path)
+
+    assert len(fake_yt_dlp.opts_seen) == 1
