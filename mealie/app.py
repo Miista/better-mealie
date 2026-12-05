@@ -70,6 +70,11 @@ async def lifespan_fn(_: FastAPI) -> AsyncGenerator[None]:
 
     await start_scheduler()
 
+    # better-mealie: run the bulk imports a restart interrupted
+    from mealie.services.scraper.recipe_bulk_scraper import start_resuming_bulk_imports
+
+    start_resuming_bulk_imports()
+
     logger.info("-----SYSTEM STARTUP-----")
     logger.info("------APP SETTINGS------")
     logger.info(
