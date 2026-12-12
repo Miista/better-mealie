@@ -103,7 +103,7 @@ def _download_video(url: str, temp_path: Path, cookiefile: str | None) -> Transc
             ydl_messages.append(str(msg))
 
     ydl_opts = {
-        "format": "bestaudio/best",
+        "format": "worst[vcodec!=none][acodec!=none]/bestaudio/best",
         "outtmpl": str(output_template) + ".%(ext)s",
         "quiet": True,
         "logger": _MessageLogger(),
