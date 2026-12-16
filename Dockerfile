@@ -12,6 +12,8 @@ COPY mealie/services/recipe/import_workflow/compilers/transcription.py ${SITE}/s
 COPY mealie/services/openai/prompts/recipes/translate-recipe.txt ${SITE}/services/openai/prompts/recipes/translate-recipe.txt
 COPY mealie/services/scraper/recipe_bulk_scraper.py ${SITE}/services/scraper/recipe_bulk_scraper.py
 COPY mealie/app.py ${SITE}/app.py
+COPY mealie/services/scraper/recipe_import_queue.py ${SITE}/services/scraper/recipe_import_queue.py
+COPY mealie/routes/recipe/recipe_queue_routes.py ${SITE}/routes/recipe/recipe_queue_routes.py
 
 # point duva and friends at this fork's releases, whose notes include upstream's
 ARG VERSION=dev

@@ -70,10 +70,12 @@ async def lifespan_fn(_: FastAPI) -> AsyncGenerator[None]:
 
     await start_scheduler()
 
-    # better-mealie: run the bulk imports a restart interrupted
+    # better-mealie: run the bulk and queued imports a restart interrupted
     from mealie.services.scraper.recipe_bulk_scraper import start_resuming_bulk_imports
+    from mealie.services.scraper.recipe_import_queue import start_resuming_queued_imports
 
     start_resuming_bulk_imports()
+    start_resuming_queued_imports()
 
     logger.info("-----SYSTEM STARTUP-----")
     logger.info("------APP SETTINGS------")
@@ -161,6 +163,11 @@ async def start_scheduler():
 
 def api_routers():
     app.include_router(router)
+
+    # better-mealie: queued twins of the recipe import endpoints
+    from mealie.routes.recipe import recipe_queue_routes
+
+    app.include_router(recipe_queue_routes.router, prefix="/api", tags=["Recipe: CRUD"])
     app.include_router(media_router)
     app.include_router(utility_routes.router)
 
